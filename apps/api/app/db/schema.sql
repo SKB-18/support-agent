@@ -62,3 +62,5 @@ CREATE TABLE IF NOT EXISTS tickets (
   session_id  UUID, reason TEXT, summary TEXT,
   created_at  TIMESTAMPTZ DEFAULT now()
 );
+
+CREATE SEQUENCE IF NOT EXISTS ticket_seq START 1042;
