@@ -67,7 +67,7 @@ def mock_url():
 def _reset_mock(request):
     if "mock_url" in request.fixturenames:
         url = request.getfixturevalue("mock_url")
-        httpx.post(f"{url}/_control", json={"mode": None, "rate": 1.0, "latency_ms": 0, "token_delay_ms": 0})
+        httpx.post(f"{url}/_control", json={"mode": None, "rate": 1.0, "latency_ms": 0, "token_delay_ms": 0, "verifier": None})
     yield
 
 

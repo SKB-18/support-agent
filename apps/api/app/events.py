@@ -5,7 +5,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 EventType = Literal[
-    "step", "sources", "token", "tool_start", "tool_result", "tool_error",
+    "step", "sources", "token", "grounding", "retract", "tool_start", "tool_result", "tool_error",
     "trace", "escalated", "fallback", "error", "done",
 ]
 

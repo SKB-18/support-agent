@@ -29,8 +29,19 @@ def call(name, args=None, cid="c1"):
 class FakeLLM:
     """Plays scripted rounds; a round may be a list of events or an Exception to raise."""
 
-    def __init__(self, *rounds):
+    def __init__(self, *rounds, verdicts=None):
         self.rounds, self.calls = list(rounds), []
+        self.verdicts, self.verify_calls = list(verdicts or []), []
+
+    async def complete(self, messages, *, small_first=True, max_tokens=500, temperature=0.0):
+        """The verifier path. Each verdict: a claims list (-> JSON), a raw string, or an Exception to raise."""
+        self.verify_calls.append(messages)
+        v = self.verdicts.pop(0) if self.verdicts else [{"text": "ok", "supported": True, "source": "[1]"}]
+        if isinstance(v, Exception):
+            raise v
+        raw = v if isinstance(v, str) else json.dumps({"claims": v})
+        return raw, {"type": "usage", "in": 50, "out": 10, "provider": "p", "model": "mock-fallback", "ttft_ms": 5.0,
+                     "estimated": False}
 
     async def stream(self, messages, tools=None, *, chaos=None, **kw):
         self.calls.append(messages)
@@ -57,17 +68,19 @@ def deps(llm, hits=None, retriever_exc=None, **settings):
             raise retriever_exc
         return hits if hits is not None else H()
 
+    settings.setdefault("verify_answers", False)  # verifier behaviour has its own tests below
     return Deps(llm=llm, retriever=retriever, actions=MemActionStore(), tickets=MemTicketStore(),
                 settings=Settings(tool_latency_scale=0, **settings))
 
 
-async def go(d, text="What is the refund window for annual plans?", state=None, chaos=None, modality="chat", history=None):
+async def go(d, text="What is the refund window for annual plans?", state=None, chaos=None, modality="chat", history=None,
+             buffer=False):
     events = []
 
     async def emit(t, data):
         events.append((t, data))
 
-    tc = TurnContext("sess", {} if state is None else state, history or [], text, modality, chaos or {})
+    tc = TurnContext("sess", {} if state is None else state, history or [], text, modality, chaos or {}, buffer_answer=buffer)
     await run_turn(d, tc, emit)
     return tc, events
 

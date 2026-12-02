@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     cooldown_rate_limit_s: float = 60.0  # ...after a (non-daily) 429
 
     # --- agent ---
+    verify_answers: bool = True  # secondary grounding check on every final answer
+    summary_trigger: int = 30  # fold older messages into a rolling summary beyond this many
     max_tool_iters: int = 6
     max_same_tool_calls: int = 2
     history_window: int = 20
