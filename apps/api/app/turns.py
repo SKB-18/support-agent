@@ -10,10 +10,16 @@ import uuid
 
 from app.agent import Deps, TurnContext, build_trace, run_turn
 from app.events import Event
+from app.providers import LLMError
 from app.session import Store
+from app.tracing import redact
 
 log = logging.getLogger("turns")
 KEEP_FINISHED_S = 600
+AGENT_STATE_KEYS = ("verified_user_id", "tier", "failed_pins", "locked_until")
+SUMMARY_SYSTEM = ("Summarize the conversation so far in under 120 words for a support agent who will continue it. Keep: who the "
+                  "customer is (verified or not, plan), what they want, facts already established, open issues, and any pending "
+                  "confirmation. Do not invent anything.")
 
 
 class Turn:
@@ -61,6 +67,7 @@ class TurnManager:
         self.deps, self.store = deps, store
         self.turns: dict[str, Turn] = {}
         self.active: dict[str, Turn] = {}
+        self.bg: set[asyncio.Task] = set()
 
     def get(self, turn_id: str) -> Turn | None:
         return self.turns.get(turn_id)
@@ -97,7 +104,8 @@ class TurnManager:
     async def _run(self, turn: Turn, text: str, chaos: dict, modality: str):
         t0 = time.perf_counter()
         state = await self.store.get_state(turn.session_id) or {}
-        history = await self.store.messages(turn.session_id, limit=self.deps.settings.history_window)
+        history = await self.store.messages(turn.session_id, limit=self.deps.settings.history_window,
+                                            after_id=state.get("summarized_upto", 0))
         await self.store.add_message(turn.session_id, "user", text, turn.id, modality)
         tc = TurnContext(session_id=turn.session_id, state=state, history=history, user_text=text,
                          modality=modality, chaos=chaos)
@@ -121,7 +129,7 @@ class TurnManager:
             if res.text.strip():
                 await self.store.add_message(turn.session_id, "assistant", res.text, turn.id, tc.modality,
                                              interrupted=status == "cancelled")
-            await self.store.save_state(turn.session_id, tc.state)
+            await self.store.merge_state(turn.session_id, {k: tc.state[k] for k in AGENT_STATE_KEYS if k in tc.state})
             trace = build_trace(tc, total_ms, self.deps.settings.gate_tau)
             await turn.emit("trace", trace)
             await self.store.save_turn({"id": turn.id, "session_id": turn.session_id, "status": status,
@@ -134,3 +142,31 @@ class TurnManager:
         turn.status = status
         await turn.emit("done", {"turn_id": turn.id, "status": status, "outcome": res.outcome})
         await turn.finish()
+        if status == "done":
+            t = asyncio.create_task(self._maybe_summarize(turn.session_id))
+            self.bg.add(t)
+            t.add_done_callback(self.bg.discard)
+
+    async def drain(self):
+        """Wait for background work (summaries). Used by tests and graceful shutdown."""
+        while self.bg:
+            await asyncio.gather(*list(self.bg), return_exceptions=True)
+
+    async def _maybe_summarize(self, sid: str):
+        """Fold everything older than the history window into state.summary once the thread gets long."""
+        s = self.deps.settings
+        try:
+            state = await self.store.get_state(sid) or {}
+            msgs = await self.store.messages(sid, after_id=state.get("summarized_upto", 0))
+            if len(msgs) <= s.summary_trigger:
+                return
+            old = msgs[: len(msgs) - s.history_window]
+            convo = "\n".join(f"{m['role']}: {redact(m['content'])[:500]}" for m in old)
+            prior = f"Earlier summary: {state['summary']}\n\n" if state.get("summary") else ""
+            text, _ = await self.deps.llm.complete(
+                [{"role": "system", "content": SUMMARY_SYSTEM}, {"role": "user", "content": prior + convo}],
+                small_first=True, max_tokens=300)
+            if text.strip():
+                await self.store.merge_state(sid, {"summary": text.strip()[:1200], "summarized_upto": old[-1]["id"]})
+        except (LLMError, Exception):  # noqa: BLE001 - summaries are best-effort; the window still bounds the prompt
+            log.warning("summarize failed", exc_info=True)

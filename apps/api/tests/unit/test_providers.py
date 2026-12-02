@@ -57,7 +57,8 @@ async def test_persistent_429_falls_back_and_cools_down_primary(llm):  # UT-PROV
 async def test_cooldown_skips_primary_on_next_call(llm):  # UT-PROV-03 / RES-06 (recovery is by cooldown expiry)
     await collect(llm.stream(USER("a [[fail:503]]")))
     evs = await collect(llm.stream(USER("b")))
-    assert evs[-1]["provider"] == "fallback" and "fallback" not in kinds(evs)  # primary skipped, no event
+    fb = next(e for e in evs if e["type"] == "fallback")  # primary skipped: still reported so the UI can show "degraded"
+    assert evs[-1]["provider"] == "fallback" and fb["reason"] == "primary: cooldown" and fb["to"] == "fallback"
     llm.cooldown["primary"] = time.monotonic() - 1  # cooldown expired
     evs = await collect(llm.stream(USER("c")))
     assert evs[-1]["provider"] == "primary"

@@ -148,12 +148,27 @@ class LLM:
         self.cooldown[p.name] = time.monotonic() + secs
 
     # -- public -------------------------------------------------------------------
+    async def complete(self, messages: list[dict], *, small_first: bool = True, max_tokens: int = 500,
+                       temperature: float = 0.0) -> tuple[str, dict]:
+        """Non-streaming helper for verifier/summarizer calls. -> (text, usage event)."""
+        text, usage = "", {}
+        async for ev in self.stream(messages, None, max_tokens=max_tokens, temperature=temperature,
+                                    small_first=small_first):
+            if ev["type"] == "text":
+                text += ev["delta"]
+            elif ev["type"] == "usage":
+                usage = ev
+        return text, usage
+
     async def stream(self, messages: list[dict], tools: list[dict] | None = None, *,
                      chaos: dict[str, float] | None = None, max_tokens: int | None = None,
-                     temperature: float = 0.2) -> AsyncIterator[dict]:
+                     temperature: float = 0.2, small_first: bool = False) -> AsyncIterator[dict]:
         chaos = chaos or {}
-        ladder = [p for p in self.providers if not self.in_cooldown(p)] or self.providers[-1:]
+        order = self.providers[::-1] if small_first else self.providers  # small models are last in the ladder
+        ladder = [p for p in order if not self.in_cooldown(p)] or order[-1:]
         last_reason = ""
+        if ladder[0] is not order[0]:  # preferred provider(s) skipped: tell the UI this answer is degraded
+            yield {"type": "fallback", "from": order[0].name, "to": ladder[0].name, "reason": f"{order[0].name}: cooldown"}
         for idx, p in enumerate(ladder):
             if idx > 0:
                 yield {"type": "fallback", "from": ladder[idx - 1].name, "to": p.name, "reason": last_reason}
@@ -161,7 +176,7 @@ class LLM:
             attempt = 0
             while True:
                 try:
-                    async for ev in self._attempt(p, msgs, tools, chaos if p is self.providers[0] else {},
+                    async for ev in self._attempt(p, msgs, tools, chaos if p is order[0] else {},
                                                   max_tokens or self.s.max_tokens, temperature):
                         if ev["type"] == "text":
                             emitted += ev["delta"]
