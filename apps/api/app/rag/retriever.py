@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import psycopg
 from pgvector.psycopg import register_vector_async
 
+import app.winloop  # noqa: F401
 from app.config import settings
 from app.rag.embed import embed_query
 
