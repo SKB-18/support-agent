@@ -132,6 +132,34 @@ def _pack_blocks(blocks: list[str]) -> list[str]:
     return ["\n\n".join(c) for c in out]
 
 
+def _pack_group(group: list[tuple[list[str], str]]) -> list[tuple[str, str]]:
+    """Pack the sections of one H2 group -> [(heading_path, text)]."""
+    parent = group[0][0][0] if group[0][0] else ""
+    out: list[tuple[str, str]] = []
+    pending: list[tuple[str, str]] = []
+
+    def flush():
+        if len(pending) == 1:
+            out.append(pending[0])
+        elif pending:
+            merged = "\n\n".join(f"### {p.split(' > ')[-1]}\n{t}" if p else t for p, t in pending)
+            out.append((parent, merged))
+        pending.clear()
+
+    for path_list, text in group:
+        path = " > ".join(path_list)
+        t = count_tokens(text)
+        if t > MAX_TOKENS:
+            flush()
+            out += [(path, piece) for piece in _pack_blocks(_blocks(text))]
+            continue
+        if pending and sum(count_tokens(x[1]) for x in pending) + t > TARGET_TOKENS:
+            flush()
+        pending.append((path, text))
+    flush()
+    return out
+
+
 def chunk_document(raw: str, fallback_doc_id: str = "doc") -> list[Chunk]:
     meta, body = parse_frontmatter(raw)
     doc_id = meta.get("doc_id", fallback_doc_id)
@@ -147,35 +175,5 @@ def chunk_document(raw: str, fallback_doc_id: str = "doc") -> list[Chunk]:
         else:
             groups.append([sec])
 
-    chunks: list[Chunk] = []
-
-    def emit(path: str, text: str):
-        chunks.append(Chunk(doc_id, title, path, tiers, text, count_tokens(text)))
-
-    for group in groups:
-        parent = group[0][0][0] if group[0][0] else ""
-        pending: list[tuple[str, str]] = []  # (path, text)
-
-        def flush_pending():
-            if not pending:
-                return
-            if len(pending) == 1:
-                emit(pending[0][0], pending[0][1])
-            else:
-                emit(parent, "\n\n".join(f"### {p.split(' > ')[-1]}\n{t}" if " > " in p else t
-                                         for p, t in pending))
-            pending.clear()
-
-        for path_list, text in group:
-            path = " > ".join(path_list)
-            t = count_tokens(text)
-            if t > MAX_TOKENS:
-                flush_pending()
-                for piece in _pack_blocks(_blocks(text)):
-                    emit(path, piece)
-                continue
-            if pending and sum(count_tokens(x[1]) for x in pending) + t > TARGET_TOKENS:
-                flush_pending()
-            pending.append((path, text))
-        flush_pending()
-    return chunks
+    return [Chunk(doc_id, title, path, tiers, text, count_tokens(text))
+            for group in groups for path, text in _pack_group(group)]
