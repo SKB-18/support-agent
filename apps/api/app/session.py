@@ -72,16 +72,21 @@ class Store:
                 "INSERT INTO messages (session_id,turn_id,role,content,modality,interrupted) VALUES (%s,%s,%s,%s,%s,%s)",
                 (sid, turn_id, role, content, modality, interrupted))
 
-    async def messages(self, sid: str, limit: int | None = None) -> list[dict]:
+    async def messages(self, sid: str, limit: int | None = None, after_id: int = 0) -> list[dict]:
         cols = "id,role,content,modality,interrupted,turn_id::text,created_at"
-        base = f"SELECT {cols} FROM messages WHERE session_id=%s AND role IN ('user','assistant')"
+        base = f"SELECT {cols} FROM messages WHERE session_id=%s AND id>%s AND role IN ('user','assistant')"
         q = (f"SELECT * FROM ({base} ORDER BY id DESC LIMIT {int(limit)}) t ORDER BY id" if limit
              else base + " ORDER BY id")
         async with self.pool.connection() as c:
-            cur = await c.execute(q, (sid,))
+            cur = await c.execute(q, (sid, after_id))
             rows = await cur.fetchall()
-        return [{"role": r[1], "content": r[2], "modality": r[3], "interrupted": r[4], "turn_id": r[5],
+        return [{"id": r[0], "role": r[1], "content": r[2], "modality": r[3], "interrupted": r[4], "turn_id": r[5],
                  "created_at": r[6].isoformat()} for r in rows]
+
+    async def merge_state(self, sid: str, patch: dict):
+        """Atomic partial update (jsonb ||) so concurrent writers (turn finalize vs summarizer) never clobber each other."""
+        async with self.pool.connection() as c:
+            await c.execute("UPDATE sessions SET state = state || %s WHERE id=%s", (Jsonb(patch), sid))
 
     async def save_turn(self, t: dict):
         async with self.pool.connection() as c:
