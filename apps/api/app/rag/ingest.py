@@ -40,7 +40,7 @@ def ingest(directory: Path = DEFAULT_DIR, conn: psycopg.Connection | None = None
                     "INSERT INTO chunks (doc_id,title,heading_path,tiers,content,token_count,embedding,content_hash)"
                     " VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (content_hash) DO NOTHING",
                     [(c.doc_id, c.title, c.heading_path, c.tiers, c.content, c.token_count, v, c.content_hash)
-                     for c, v in zip(new, vecs)],
+                     for c, v in zip(new, vecs, strict=True)],
                 )
         return {"docs": len({c.doc_id for c in chunks}), "chunks": len(chunks),
                 "inserted": len(new), "deleted": len(stale)}
