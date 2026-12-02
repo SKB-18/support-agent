@@ -26,17 +26,19 @@ class Turn:
         self.consumers = 0
         self.task: asyncio.Task | None = None
         self.finished_at: float | None = None
-        self._cond = asyncio.Condition()
+        self._ev = asyncio.Event()  # swapped on every change; single-threaded loop => no locks needed
+
+    def _notify(self):
+        ev, self._ev = self._ev, asyncio.Event()
+        ev.set()
 
     async def emit(self, type_: str, data: dict):
-        async with self._cond:
-            self.events.append(Event(seq=len(self.events), type=type_, data=data))
-            self._cond.notify_all()
+        self.events.append(Event(seq=len(self.events), type=type_, data=data))
+        self._notify()
 
     async def finish(self):
-        async with self._cond:
-            self.done, self.finished_at = True, time.time()
-            self._cond.notify_all()
+        self.done, self.finished_at = True, time.time()
+        self._notify()
 
     async def tail(self, after: int = 0, heartbeat: float = 15.0):
         """Yields Events, or None as a heartbeat tick while idle."""
@@ -47,9 +49,9 @@ class Turn:
                 i += 1
             if self.done:
                 return
+            ev = self._ev  # captured with no await since the checks above, so no missed wake-up
             try:
-                async with self._cond:
-                    await asyncio.wait_for(self._cond.wait_for(lambda i=i: len(self.events) > i or self.done), heartbeat)
+                await asyncio.wait_for(ev.wait(), heartbeat)
             except TimeoutError:
                 yield None
 
