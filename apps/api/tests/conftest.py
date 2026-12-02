@@ -48,7 +48,7 @@ class _Server(threading.Thread):
 def make_settings(mock_url: str, **kw) -> Settings:
     base = dict(llm_base_url_override=f"{mock_url}/v1", tool_latency_scale=0, backoff_base=0.001, backoff_cap=0.01,
                 llm_first_token_timeout=1.0, llm_total_timeout=15, stream_grace_s=0.6, heartbeat_s=5,
-                session_secret="test-secret", cooldown_s=0.05, cooldown_rate_limit_s=0.05, gate_tau=0.58, allowed_origins="http://localhost:3000")
+                session_secret="test-secret", cooldown_s=0.0, cooldown_rate_limit_s=0.0, gate_tau=0.58, allowed_origins="http://localhost:3000")
     base.update(kw)
     return Settings(**base)
 
@@ -67,7 +67,7 @@ def mock_url():
 def _reset_mock(request):
     if "mock_url" in request.fixturenames:
         url = request.getfixturevalue("mock_url")
-        httpx.post(f"{url}/_control", json={"mode": None, "rate": 1.0, "latency_ms": 0, "token_delay_ms": 0})
+        httpx.post(f"{url}/_control", json={"mode": None, "rate": 1.0, "latency_ms": 0, "token_delay_ms": 0, "verifier": None})
     yield
 
 

@@ -131,7 +131,7 @@ def create_app(s: Settings | None = None, llm: LLM | None = None) -> FastAPI:
         sid = await authed(request, session_id)
         st = request.app.state.store
         state = await st.get_state(sid) or {}
-        return {"messages": await st.messages(sid), "turns": await st.list_turns(sid),
+        return {"messages": await st.messages(sid), "turns": await st.list_turns(sid), "summary": state.get("summary"),
                 "identity": {"verified": bool(state.get("verified_user_id")), "user_id": state.get("verified_user_id"),
                              "tier": state.get("tier")}}
 

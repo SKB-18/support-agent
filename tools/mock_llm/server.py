@@ -19,7 +19,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 app = FastAPI(title="mock-llm")
-CONTROL: dict = {"mode": None, "rate": 1.0, "latency_ms": 0, "token_delay_ms": 0}
+CONTROL: dict = {"mode": None, "rate": 1.0, "latency_ms": 0, "token_delay_ms": 0, "verifier": None}
+# verifier: None | "garbage" (prose, not JSON) | "down" (503 for verifier calls only)
 _attempts: dict[str, int] = {}
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
@@ -36,7 +37,35 @@ def _tool_calls(*calls: tuple[str, dict]) -> dict:
     return {"kind": "tools", "calls": calls}
 
 
+NUM = re.compile(r"\$?\d[\d,]*(?:\.\d+)?%?")
+
+
+def _numbers(text: str) -> set[str]:
+    return {n.strip("$%").replace(",", "") for n in NUM.findall(text)}
+
+
+def verifier_reply(messages: list[dict]) -> dict:
+    """Plays the fact-checker: a claim is 'supported' iff every number in it appears in the evidence."""
+    content = _text(messages[-1])
+    ev, _, ans = content.partition("\n\nANSWER:\n")
+    evidence_nums = _numbers(ev)
+    claims = []
+    for sent in [x for x in re.split(r"(?<=[.!?])\s+", ans.strip()) if x.strip()]:
+        nums = {n for n in _numbers(re.sub(r"\[\d+\]", "", sent)) if n not in {"1", "2", "3", "4", "5"} or len(n) > 1}
+        if not nums:
+            continue
+        claims.append({"text": sent[:200], "supported": nums <= evidence_nums, "source": "[1]" if nums <= evidence_nums else None})
+    if CONTROL.get("verifier") == "garbage":
+        return {"kind": "text", "text": "Sure! The answer looks mostly fine to me."}
+    return {"kind": "text", "text": json.dumps({"claims": claims})}
+
+
 def decide(messages: list[dict]) -> dict:
+    if messages and "strict fact-checker" in _text(messages[0]):
+        return verifier_reply(messages)
+    if messages and "Summarize the conversation" in _text(messages[0]):
+        convo = _text(messages[-1])
+        return {"kind": "text", "text": "Summary: " + re.sub(r"\s+", " ", convo)[:160]}
     users = [m for m in messages if m["role"] == "user"]
     last_user = _text(users[-1]) if users else ""
     after_user = messages[max(i for i, m in enumerate(messages) if m["role"] == "user") + 1:] if users else []
@@ -50,6 +79,15 @@ def decide(messages: list[dict]) -> dict:
     if isinstance(last_tool, dict) and last_tool.get("error") and n:
         err = last_tool["error"]
         return {"kind": "text", "text": f"I couldn't complete that step: {err}. {last_tool.get('hint', '')}".strip()}
+
+    retry_hint = any("not fully supported" in _text(m) for m in messages if m["role"] == "system")
+    if "[[scenario:hallucinate]]" in last_user or "[[scenario:stubborn]]" in last_user:
+        stubborn = "[[scenario:stubborn]]" in last_user
+        if ctx and (retry_hint and not stubborn):
+            body = ctx.group(1).split("\n", 1)[-1]
+            first = re.split(r"(?<=[.!?])\s", body.strip())[0]
+            return {"kind": "text", "text": f"According to our policy: {first} [1]"}
+        return {"kind": "text", "text": "Refunds are available within 90 days of purchase, no questions asked. [1]"}
 
     if "[[scenario:loop]]" in last_user:
         return _tool_calls(("get_subscription", {}))
@@ -150,6 +188,9 @@ async def completions(request: Request):
         limit = int(tag.group(2) or 10_000)
         mode = tag.group(1) if _attempts[key] <= limit else None
 
+    is_verifier = bool(messages) and "strict fact-checker" in _text(messages[0])
+    if is_verifier and CONTROL.get("verifier") == "down":
+        return _err(503, "verifier down (simulated)")
     if mode == "429":
         return _err(429, "Rate limit reached for mock (simulated)", {"retry-after": "0"})
     if mode == "429daily":

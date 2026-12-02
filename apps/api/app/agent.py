@@ -19,6 +19,7 @@ from app.providers import LLM, AllProvidersDown, StreamInterrupted
 from app.rag.retriever import allowed_tiers
 from app.tools import INFRA_ERRORS, TOOL_SPECS, ActionStore, TicketStore, ToolCtx, run_tool
 from app.tracing import Tracer, redact, redact_obj
+from app.verifier import Verdict, verify
 
 Emit = Callable[[str, dict], Awaitable[None]]
 
@@ -79,6 +80,7 @@ class TurnResult:
     top_score: float | None = None
     gate_passed: bool | None = None
     sources: list = field(default_factory=list)
+    grounding: dict | None = None
 
 
 @dataclass
@@ -91,6 +93,7 @@ class TurnContext:
     chaos: dict = field(default_factory=dict)
     tracer: Tracer = field(default_factory=Tracer)
     result: TurnResult = field(default_factory=TurnResult)
+    buffer_answer: bool = False  # voice: hold the draft until verified (no live token streaming)
 
 
 @asynccontextmanager
@@ -155,18 +158,36 @@ async def _escalate(deps: Deps, tc: TurnContext, emit: Emit, reason: str):
         await _say(emit, res, CANNED.get(reason, CANNED["low_confidence"]).format(ticket=tid))
 
 
+def _account(res: TurnResult, ev: dict, *, answering: bool = True) -> float | None:
+    res.tokens_in += ev["in"]
+    res.tokens_out += ev["out"]
+    if answering:
+        res.provider, res.model = ev["provider"], ev["model"]
+        res.ttft_ms = res.ttft_ms if res.ttft_ms is not None else ev["ttft_ms"]
+    c = est_cost(ev["model"], ev["in"], ev["out"])
+    res.cost = None if (c is None or res.cost is None) else round(res.cost + c, 6)
+    return c
+
+
+async def _put_text(emit: Emit, res: TurnResult, delta: str, *, new_block: bool):
+    """Append answer text (live token or flushed draft), separating narration from the final answer."""
+    if new_block and res.text and not res.text.endswith((" ", "\n")):
+        res.text += "\n\n"
+        await emit("token", {"delta": "\n\n"})
+    res.text += delta
+    await emit("token", {"delta": delta})
+
+
 async def _llm_step(deps: Deps, tc: TurnContext, messages: list[dict], emit: Emit, idx: int) -> tuple[str, list]:
+    """One streamed LLM call. Live mode emits tokens as they arrive; buffer mode returns the draft unemitted."""
     res, text, calls = tc.result, "", []
     with tc.tracer.span(f"llm_call[{idx}]", prompt=redact_obj(messages)) as sp:
         async for ev in deps.llm.stream(messages, TOOL_SPECS, chaos=tc.chaos):
             t = ev["type"]
             if t == "text":
-                if not text and res.text and not res.text.endswith((" ", "\n")):
-                    res.text += "\n\n"
-                    await emit("token", {"delta": "\n\n"})
+                if not tc.buffer_answer:
+                    await _put_text(emit, res, ev["delta"], new_block=not text)
                 text += ev["delta"]
-                res.text += ev["delta"]
-                await emit("token", {"delta": ev["delta"]})
             elif t == "fallback":
                 res.degraded = True
                 res.fallbacks.append(ev)
@@ -174,15 +195,36 @@ async def _llm_step(deps: Deps, tc: TurnContext, messages: list[dict], emit: Emi
             elif t == "tool_calls":
                 calls = ev["calls"]
             elif t == "usage":
-                res.tokens_in += ev["in"]
-                res.tokens_out += ev["out"]
-                res.provider, res.model = ev["provider"], ev["model"]
-                res.ttft_ms = res.ttft_ms if res.ttft_ms is not None else ev["ttft_ms"]
-                c = est_cost(ev["model"], ev["in"], ev["out"])
-                res.cost = None if (c is None or res.cost is None) else round(res.cost + c, 6)
+                c = _account(res, ev)
                 sp.set(provider=ev["provider"], model=ev["model"], tokens_in=ev["in"], tokens_out=ev["out"],
                        ttft_ms=ev["ttft_ms"], est_cost_usd=c, estimated_tokens=ev["estimated"])
     return text, calls
+
+
+def _evidence(hits: list, tool_evidence: list[str]) -> list[str]:
+    return [f"[{n}] {h.title} > {h.heading_path}\n{h.content}" for n, h in enumerate(hits[:5], 1)] + tool_evidence
+
+
+def _grounding_summary(res: TurnResult, v: Verdict) -> dict:
+    ratio = v.support_ratio
+    score = None
+    if v.status != "unverified":
+        score = round(0.4 * min(1.0, res.top_score or 0) + 0.6 * (ratio if ratio is not None else 1.0), 3)
+    return {"status": v.status, "score": score, "support_ratio": ratio, "claims": v.claims, "unsupported": v.unsupported,
+            "attempts": v.attempts, "error": v.error}
+
+
+async def _check_answer(deps: Deps, tc: TurnContext, emit: Emit, answer: str, evidence: list[str]) -> Verdict:
+    res = tc.result
+    async with _stage(emit, "verify", "Fact-checking my answer"):
+        with tc.tracer.span("verify", answer=redact(answer)[:500], evidence_items=len(evidence)) as sp:
+            v = await verify(deps.llm, answer, evidence)
+            if v.usage:
+                sp.set(est_cost_usd=_account(res, v.usage, answering=False), verifier_model=v.usage.get("model"))
+            sp.set(status=v.status, claims=v.claims, unsupported=v.unsupported, attempts=v.attempts, error=v.error)
+    res.grounding = _grounding_summary(res, v)
+    await emit("grounding", res.grounding)
+    return v
 
 
 async def _exec_tool(tc: TurnContext, tctx: ToolCtx, call: dict, emit: Emit) -> dict:
@@ -244,12 +286,15 @@ async def run_turn(deps: Deps, tc: TurnContext, emit: Emit) -> None:
                    actions=deps.actions, tickets=deps.tickets, retriever=deps.retriever, chaos=tc.chaos)
     counts: Counter = Counter()
     infra_failed: set[str] = set()
+    tool_evidence: list[str] = []
+    regenerated = False
 
     # ---- PLAN <-> TOOL loop ---------------------------------------------------------------
     for it in range(s.max_tool_iters + 1):
         if it == s.max_tool_iters:
             await _escalate(deps, tc, emit, "max_iterations")
             return
+        draft_start = len(res.text)
         try:
             async with _stage(emit, f"llm{it}", "Thinking" if it == 0 else "Working on it"):
                 text, calls = await _llm_step(deps, tc, messages, emit, it)
@@ -265,7 +310,32 @@ async def run_turn(deps: Deps, tc: TurnContext, emit: Emit) -> None:
                                  "detail": e.reason})
             return
         if not calls:
-            return  # final answer streamed
+            evidence = _evidence(hits, tool_evidence)
+            if not (s.verify_answers and evidence and text.strip() and res.outcome != "escalated"):
+                if tc.buffer_answer and text:
+                    await _put_text(emit, res, text, new_block=True)
+                return
+            v = await _check_answer(deps, tc, emit, text, evidence)
+            if v.ok:
+                if tc.buffer_answer:
+                    await _put_text(emit, res, text, new_block=True)
+                return
+            # unsupported claims: retract the draft, regenerate once with a stricter instruction, else escalate
+            if not tc.buffer_answer:
+                res.text = res.text[:draft_start]
+                await emit("retract", {"reason": "unsupported_claims", "unsupported": v.unsupported,
+                                       "will_retry": not regenerated})
+            if regenerated:
+                await _escalate(deps, tc, emit, "low_confidence")
+                return
+            regenerated = True
+            messages += [{"role": "assistant", "content": text},
+                         {"role": "system", "content": "Your previous answer was not fully supported by the evidence. "
+                          "Unsupported claims: " + "; ".join(v.unsupported)[:600] + ". Rewrite using ONLY facts stated in "
+                          "the evidence, or say you don't have that information."}]
+            continue
+        if tc.buffer_answer and text:
+            await _put_text(emit, res, text, new_block=True)  # narration before a tool call
         messages.append({"role": "assistant", "content": text or None, "tool_calls": [
             {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["args"])}}
             for c in calls]})
@@ -276,6 +346,8 @@ async def run_turn(deps: Deps, tc: TurnContext, emit: Emit) -> None:
                 return
             result = await _exec_tool(tc, tctx, c, emit)
             messages.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(result)})
+            if "error" not in result:
+                tool_evidence.append(f"tool:{c['name']}: {json.dumps(result)[:1800]}")
             if c["name"] == "escalate_to_human" and "ticket_id" in result:
                 res.outcome = "escalated"
                 res.escalation = {"ticket_id": result["ticket_id"], "reason": c["args"].get("reason", "")}
@@ -295,5 +367,5 @@ def build_trace(tc: TurnContext, total_ms: float, tau: float) -> dict[str, Any]:
             "cost_note": "estimated at list price; actual spend on free tiers is $0",
             "provider": r.provider, "model": r.model, "degraded": r.degraded, "fallbacks": r.fallbacks,
             "outcome": r.outcome, "guardrails": {"top_score": r.top_score, "tau": tau, "gate_passed": r.gate_passed,
-                                                 "escalation": r.escalation},
+                                                 "escalation": r.escalation, "grounding": r.grounding},
             "sources": r.sources}
