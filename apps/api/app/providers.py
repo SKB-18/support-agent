@@ -167,6 +167,8 @@ class LLM:
         order = self.providers[::-1] if small_first else self.providers  # small models are last in the ladder
         ladder = [p for p in order if not self.in_cooldown(p)] or order[-1:]
         last_reason = ""
+        if ladder[0] is not order[0]:  # preferred provider(s) skipped: tell the UI this answer is degraded
+            yield {"type": "fallback", "from": order[0].name, "to": ladder[0].name, "reason": f"{order[0].name}: cooldown"}
         for idx, p in enumerate(ladder):
             if idx > 0:
                 yield {"type": "fallback", "from": ladder[idx - 1].name, "to": p.name, "reason": last_reason}
