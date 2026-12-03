@@ -30,7 +30,7 @@ export default defineConfig({
       command: `"${PY}" -m app.serve`,
       cwd: API_DIR, url: `http://127.0.0.1:${PORTS.api}/readyz`, reuseExistingServer: !process.env.CI, timeout: 120_000,
       env: {
-        PORT: String(PORTS.api), LLM_BASE_URL_OVERRIDE: `http://127.0.0.1:${PORTS.mock}/v1`, TOOL_LATENCY_SCALE: "0.15",
+        PORT: String(PORTS.api), LLM_BASE_URL_OVERRIDE: `http://127.0.0.1:${PORTS.mock}/v1`, TOOL_LATENCY_SCALE: "0.15", RATE_CHAT_PER_MIN: "0", RATE_SESSION_PER_MIN: "0", DAILY_TURN_BUDGET: "0",
         ALLOWED_ORIGINS: `http://localhost:${PORTS.web}`, STREAM_GRACE_S: "1", SESSION_SECRET: "e2e-secret", LOG_LEVEL: "warning",
         DATABASE_URL: process.env.DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/support",
       },
