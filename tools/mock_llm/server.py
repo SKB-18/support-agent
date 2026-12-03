@@ -237,3 +237,13 @@ async def completions(request: Request):
 @app.get("/healthz")
 async def healthz():
     return {"ok": True}
+
+
+@app.post("/v1/audio/transcriptions")
+async def transcriptions(request: Request):
+    """Mock Whisper: the 'audio' is the utterance as UTF-8 text (deterministic tests)."""
+    if CONTROL.get("stt") == "down":
+        return _err(503, "stt down")
+    raw = await request.body()
+    m = re.search(rb'filename="[^"]*"\r\nContent-Type: [^\r]*\r\n\r\n(.*?)\r\n--', raw, re.S)
+    return {"text": (m.group(1).decode("utf-8", "ignore") if m else "").strip()}

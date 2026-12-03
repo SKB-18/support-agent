@@ -1,10 +1,13 @@
 import asyncio
+import base64
+import binascii
 import hashlib
+import json
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -23,6 +26,7 @@ from app.rag.retriever import retrieve
 from app.session import PGActionStore, PGTicketStore, Store, TokenError, make_token, verify_token
 from app.tools import DEMO_ACCOUNTS
 from app.turns import Turn, TurnManager
+from app.voice import SttError, transcribe
 
 SCHEMA = (Path(__file__).parent / "db" / "schema.sql").read_text(encoding="utf-8")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -198,6 +202,94 @@ def create_app(s: Settings | None = None, llm: LLM | None = None) -> FastAPI:
         if row["session_id"] != sid:
             raise HTTPException(403, "turn belongs to another session")
         return row
+
+
+    @app.websocket("/v1/voice")
+    async def voice(ws: WebSocket, token: str = "", chaos: str = ""):
+        """Voice transport. Client VAD sends whole utterances; we STT -> same agent core (buffer mode) -> events.
+        Client -> {type:utterance,mime,data(b64)} | {type:text,text} | {type:interrupt}
+        Server -> {type:state|transcript|event|answer|stt_error|error, ...}"""
+        try:
+            sid = verify_token(s.session_secret, token, None)
+        except TokenError:
+            await ws.close(code=4401)
+            return
+        if ws.headers.get("origin") and ws.headers["origin"] not in [o.strip() for o in s.allowed_origins.split(",")]:
+            await ws.close(code=4403)
+            return
+        await ws.accept()
+        mgr: TurnManager = ws.app.state.manager
+        chaos_cfg = parse_chaos(chaos) if s.chaos_enabled else {}
+        pump: asyncio.Task | None = None
+
+        async def send(type_: str, **kw):
+            await ws.send_json({"type": type_, **kw})
+
+        async def run(text: str):
+            turn = await mgr.start(sid, text, chaos_cfg, "voice")
+            await send("state", state="thinking")
+            answer = ""
+            async for ev in turn.tail(0, s.heartbeat_s):
+                if ev is None:
+                    continue
+                await send("event", event=ev.model_dump(mode="json"))
+                if ev.type == "token":
+                    answer += ev.data.get("delta", "")
+                elif ev.type == "retract":
+                    answer = ""
+            if answer.strip() and turn.status != "cancelled":
+                await send("answer", text=answer, turn_id=turn.id)
+            await send("state", state="listening")
+
+        async def interrupt():
+            nonlocal pump
+            active = mgr.active.get(sid)
+            if active and not active.done:
+                await mgr.cancel(active)
+            if pump and not pump.done():
+                await asyncio.wait({pump}, timeout=3)
+            await send("state", state="listening")
+
+        try:
+            await send("state", state="listening")
+            while True:
+                msg = json.loads(await ws.receive_text())
+                kind = msg.get("type")
+                if kind == "interrupt":
+                    await interrupt()
+                    continue
+                if kind not in ("utterance", "text"):
+                    await send("error", message="unknown message type")
+                    continue
+                if kind == "text":
+                    text = str(msg.get("text", "")).strip()
+                else:
+                    try:
+                        audio = base64.b64decode(msg.get("data", ""), validate=True)
+                        await send("state", state="transcribing")
+                        text = await transcribe(s, audio, str(msg.get("mime", "audio/webm")))
+                    except (binascii.Error, ValueError):
+                        await send("stt_error", message="could not decode audio", retryable=False)
+                        continue
+                    except SttError as e:
+                        await send("stt_error", message=str(e), retryable=e.retryable)
+                        await send("state", state="listening")
+                        continue
+                if not text or len(text) > s.max_message_chars or _CONTROL.search(text):
+                    await send("stt_error", message="I didn't catch that", retryable=True)
+                    await send("state", state="listening")
+                    continue
+                await interrupt()  # a new utterance always supersedes the previous turn (barge-in)
+                await send("transcript", role="user", text=text)
+                pump = asyncio.create_task(run(text))
+        except (WebSocketDisconnect, json.JSONDecodeError):
+            pass
+        finally:
+            active = mgr.active.get(sid)
+            if active and not active.done:
+                await mgr.cancel(active)
+            if pump:
+                pump.cancel()
 
     return app
 
