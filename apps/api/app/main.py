@@ -19,6 +19,7 @@ from app.agent import Deps
 from app.config import Settings
 from app.config import settings as default_settings
 from app.events import SSE_HEARTBEAT, sse_format
+from app.limits import Budget, Limiter
 from app.pricing import PRICES
 from app.providers import LLM, build_providers, parse_chaos
 from app.rag.embed import embed_query
@@ -75,6 +76,28 @@ def create_app(s: Settings | None = None, llm: LLM | None = None) -> FastAPI:
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in s.allowed_origins.split(",") if o.strip()],
                        allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Turn-Id"])
 
+    limiter, budget = Limiter(), Budget(s.daily_turn_budget)
+
+    def client_ip(request: Request | WebSocket) -> str:
+        if s.trust_proxy and (xff := request.headers.get("x-forwarded-for")):
+            return xff.split(",")[0].strip()
+        return request.client.host if request.client else "?"
+
+    def guard(request: Request | WebSocket, kind: str, per_min: int, spend: bool = False):
+        wait = limiter.check(f"{kind}:{client_ip(request)}", per_min)
+        if wait:
+            raise HTTPException(429, f"too many requests, retry in {int(wait)}s", headers={"Retry-After": str(int(wait))})
+        if spend and not budget.take():
+            raise HTTPException(429, "the demo's daily capacity has been reached, please try again tomorrow",
+                                headers={"Retry-After": "3600"})
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        resp = await call_next(request)
+        resp.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+                             "Cross-Origin-Resource-Policy": "same-site"})
+        return resp
+
     @app.middleware("http")
     async def limit_body(request: Request, call_next):
         if int(request.headers.get("content-length") or 0) > 64_000:
@@ -83,7 +106,8 @@ def create_app(s: Settings | None = None, llm: LLM | None = None) -> FastAPI:
 
     @app.exception_handler(HTTPException)
     async def http_err(_: Request, e: HTTPException):
-        return JSONResponse({"error": {"code": e.status_code, "message": e.detail}}, status_code=e.status_code)
+        return JSONResponse({"error": {"code": e.status_code, "message": e.detail}}, status_code=e.status_code,
+                            headers=e.headers)
 
     @app.exception_handler(RequestValidationError)
     async def val_err(_: Request, e: RequestValidationError):
@@ -129,6 +153,7 @@ def create_app(s: Settings | None = None, llm: LLM | None = None) -> FastAPI:
 
     @app.post("/v1/sessions", status_code=201)
     async def create_session(request: Request):
+        guard(request, "session", s.rate_session_per_min)
         ip = hashlib.sha256(f"{s.session_secret}|{request.client.host if request.client else ''}".encode()).hexdigest()[:16]
         sid = await request.app.state.store.create_session(ip)
         return {"session_id": sid, "token": make_token(s.session_secret, sid, s.token_ttl_s)}
@@ -169,6 +194,7 @@ def create_app(s: Settings | None = None, llm: LLM | None = None) -> FastAPI:
         if len(body.message) > s.max_message_chars:
             raise HTTPException(422, f"message too long (max {s.max_message_chars} characters)")
         sid = await authed(request, body.session_id)
+        guard(request, "chat", s.rate_chat_per_min, spend=True)
         chaos = parse_chaos(request.headers.get("x-chaos")) if s.chaos_enabled else {}
         mgr: TurnManager = request.app.state.manager
         turn = await mgr.start(sid, body.message, chaos)
@@ -278,6 +304,11 @@ def create_app(s: Settings | None = None, llm: LLM | None = None) -> FastAPI:
                 if not text or len(text) > s.max_message_chars or _CONTROL.search(text):
                     await send("stt_error", message="I didn't catch that", retryable=True)
                     await send("state", state="listening")
+                    continue
+                try:
+                    guard(ws, "chat", s.rate_chat_per_min, spend=True)
+                except HTTPException as e:
+                    await send("error", message=e.detail, retry_after=int((e.headers or {}).get("Retry-After", 60)))
                     continue
                 await interrupt()  # a new utterance always supersedes the previous turn (barge-in)
                 await send("transcript", role="user", text=text)

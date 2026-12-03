@@ -27,7 +27,7 @@ class _Server(threading.Thread):
         s.bind(("127.0.0.1", 0))
         self.port = s.getsockname()[1]
         s.close()
-        self.server = uvicorn.Server(uvicorn.Config(asgi_app, host="127.0.0.1", port=self.port, log_level="warning"))
+        self.server = uvicorn.Server(uvicorn.Config(asgi_app, host="127.0.0.1", port=self.port, log_level="warning", proxy_headers=False))
 
     def run(self):
         self.server.run()
@@ -48,7 +48,8 @@ class _Server(threading.Thread):
 def make_settings(mock_url: str, **kw) -> Settings:
     base = dict(llm_base_url_override=f"{mock_url}/v1", tool_latency_scale=0, backoff_base=0.001, backoff_cap=0.01,
                 llm_first_token_timeout=1.0, llm_total_timeout=15, stream_grace_s=0.6, heartbeat_s=5,
-                session_secret="test-secret", cooldown_s=0.0, cooldown_rate_limit_s=0.0, gate_tau=0.58, allowed_origins="http://localhost:3000")
+                session_secret="test-secret", cooldown_s=0.0, cooldown_rate_limit_s=0.0, gate_tau=0.58, allowed_origins="http://localhost:3000",
+                rate_chat_per_min=0, rate_session_per_min=0, daily_turn_budget=0)
     base.update(kw)
     return Settings(**base)
 

@@ -14,6 +14,7 @@ def embed(texts: list[str]) -> list[list[float]]:
     return [v.tolist() for v in _model().embed(texts)]
 
 
-def embed_query(text: str) -> list[float]:
+@lru_cache(maxsize=512)  # repeated FAQs skip the ONNX call; vectors are never mutated by callers
+def embed_query(text: str) -> tuple[float, ...]:
     # bge models retrieve better with this instruction prefix on the *query* side only.
-    return embed([f"Represent this sentence for searching relevant passages: {text}"])[0]
+    return tuple(embed([f"Represent this sentence for searching relevant passages: {text}"])[0])

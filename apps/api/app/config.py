@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     groq_model_small: str = "llama-3.1-8b-instant"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     gemini_model: str = "gemini-2.0-flash"
+    rate_chat_per_min: int = 20      # per IP; 0 disables
+    rate_session_per_min: int = 10   # per IP
+    daily_turn_budget: int = 1500    # global; 0 disables
+    trust_proxy: bool = False        # honour X-Forwarded-For (set on HF Spaces / behind a proxy)
     stt_model: str = "whisper-large-v3-turbo"
     stt_timeout_s: float = 15.0
     llm_base_url_override: str = ""  # point at the mock LLM in tests / load tests
