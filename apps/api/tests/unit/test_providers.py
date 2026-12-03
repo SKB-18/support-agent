@@ -119,7 +119,9 @@ async def test_daily_limit_429_puts_provider_in_long_cooldown(llm, mock_url):  #
     httpx.post(f"{mock_url}/_control", json={"mode": "429daily"})
     with pytest.raises(AllProvidersDown):
         await collect(llm.stream(USER("hi")))
-    assert llm.cooldown["primary"] - time.monotonic() > 900  # until midnight UTC, not 60s
+    # cooldown lasts until midnight UTC (clock-dependent), unlike the short rate-limit cooldown which these settings set to 0
+    assert llm.cooldown["primary"] - time.monotonic() > 0
+    assert llm.in_cooldown(llm.providers[0])
 
 
 async def test_long_retry_after_does_not_block_the_user(llm, mock_url):
