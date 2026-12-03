@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     groq_model_small: str = "llama-3.1-8b-instant"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     gemini_model: str = "gemini-2.0-flash"
+    stt_model: str = "whisper-large-v3-turbo"
+    stt_timeout_s: float = 15.0
     llm_base_url_override: str = ""  # point at the mock LLM in tests / load tests
 
     llm_first_token_timeout: float = 12.0

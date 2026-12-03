@@ -108,7 +108,7 @@ class TurnManager:
                                             after_id=state.get("summarized_upto", 0))
         await self.store.add_message(turn.session_id, "user", text, turn.id, modality)
         tc = TurnContext(session_id=turn.session_id, state=state, history=history, user_text=text,
-                         modality=modality, chaos=chaos)
+                         modality=modality, chaos=chaos, buffer_answer=modality == "voice")
         status = "done"
         try:
             await run_turn(self.deps, tc, turn.emit)
