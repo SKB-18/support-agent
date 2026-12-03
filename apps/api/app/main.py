@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import re
 from contextlib import asynccontextmanager
@@ -17,6 +18,7 @@ from app.config import settings as default_settings
 from app.events import SSE_HEARTBEAT, sse_format
 from app.pricing import PRICES
 from app.providers import LLM, build_providers, parse_chaos
+from app.rag.embed import embed_query
 from app.rag.retriever import retrieve
 from app.session import PGActionStore, PGTicketStore, Store, TokenError, make_token, verify_token
 from app.tools import DEMO_ACCOUNTS
@@ -51,6 +53,7 @@ def create_app(s: Settings | None = None, llm: LLM | None = None) -> FastAPI:
         await pool.open(wait=True, timeout=30)
         async with pool.connection() as c:
             await c.execute(SCHEMA)
+        await asyncio.to_thread(embed_query, "warm-up")  # load the embedding model now, not on the first user's request
         store = Store(pool)
 
         async def retriever(query: str, tiers: list[str]):
