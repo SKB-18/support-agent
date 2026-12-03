@@ -14,7 +14,8 @@ from app.rag.chunker import chunk_document
 from app.rag.embed import embed
 
 SCHEMA = Path(__file__).parent.parent / "db" / "schema.sql"
-DEFAULT_DIR = Path(__file__).resolve().parents[4] / "data" / "policies"
+_P = Path(__file__).resolve().parents
+DEFAULT_DIR = _P[min(4, len(_P) - 1)] / "data" / "policies"  # repo root locally; harmless in the image (dir is passed explicitly)
 
 
 def ingest(directory: Path = DEFAULT_DIR, conn: psycopg.Connection | None = None) -> dict:

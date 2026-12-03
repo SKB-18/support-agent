@@ -32,7 +32,7 @@ async def retrieve(conn: psycopg.AsyncConnection, query: str, tiers: list[str],
     if not query.strip():
         return []
     await register_vector_async(conn)
-    qv = await asyncio.to_thread(embed_query, query)
+    qv = list(await asyncio.to_thread(embed_query, query))
     cur = await conn.execute(
         "SELECT id,doc_id,title,heading_path,tiers,content,1-(embedding <=> %s::vector) AS score"
         " FROM chunks WHERE tiers && %s::text[] ORDER BY embedding <=> %s::vector LIMIT %s",
