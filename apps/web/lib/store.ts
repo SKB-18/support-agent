@@ -30,6 +30,8 @@ export interface ChatState {
   send(text: string): Promise<void>;
   stop(): Promise<void>;
   retry(messageId: string): Promise<void>;
+  voiceUser(text: string): void;
+  voiceEvent(ev: WireEvent): void;
   newChat(): Promise<void>;
   setChaos(key: string, on: boolean): void;
   dismissNotice(): void;
@@ -183,6 +185,18 @@ export function createChatStore(deps: Partial<StoreDeps> = {}) {
         } catch {
           set({ connection: "offline" });
         }
+      },
+
+      // voice turns are rendered in the same transcript as chat, driven by the same event reducer
+      voiceUser(text) {
+        set((s) => ({ messages: [...s.messages,
+          { id: uid(), role: "user", content: text, modality: "voice" },
+          { id: uid(), role: "assistant", content: "", modality: "voice", turn: newTurn() }] }));
+      },
+      voiceEvent(ev) {
+        const last = [...get().messages].reverse().find((m) => m.role === "assistant" && m.turn);
+        if (last) patchAssistant(last.id, (t) => applyEvent(t, ev));
+        if (ev.type === "done") void d.api.history(get().session!).then((h) => set({ identity: h.identity })).catch(() => undefined);
       },
 
       async send(text) {

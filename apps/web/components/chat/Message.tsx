@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { AlertTriangle, Check, Copy, Mic, RefreshCw, Scissors, Sparkles, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import type { ChatMessage } from "@/lib/events";
+import { useUi } from "@/lib/ui";
 import { clsj, fmtMs } from "@/lib/format";
 import { ReasoningTimeline } from "../timeline/ReasoningTimeline";
 import { ToolCard } from "../timeline/ToolCard";
@@ -88,7 +89,7 @@ export function AssistantMessage({ m, onRetry }: { m: ChatMessage; onRetry?: (id
           <div className="flex flex-wrap items-center gap-2 pl-1 text-xs text-muted">
             <GroundingBadge g={t.grounding} />
             {t.trace?.model && <span title={t.trace.cost_note}>{t.trace.model}</span>}
-            {t.trace && <span className="tabular-nums">{fmtMs(t.trace.total_ms)}</span>}
+            {t.trace && <button type="button" data-testid="inspect" onClick={() => useUi.getState().inspect(m.id)} title="Inspect trace" className="tabular-nums underline decoration-dotted underline-offset-2 hover:text-fg">{fmtMs(t.trace.total_ms)}</button>}
             {hasText && (
               <button type="button" onClick={copy} aria-label="Copy answer" className="ml-auto inline-flex items-center gap-1 hover:text-fg">
                 {copied ? <Check className="h-3.5 w-3.5 text-ok" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}

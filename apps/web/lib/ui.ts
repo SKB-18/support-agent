@@ -7,9 +7,15 @@ interface UiState {
   draft: string;
   focusTick: number;
   railOpen: boolean;
+  drawerOpen: boolean;
+  mode: "chat" | "voice";
+  inspected: string | null; // message id whose trace the drawer shows (null = latest)
   theme: Theme;
   setDraft(v: string, focus?: boolean): void;
   setRail(v: boolean): void;
+  setDrawer(v: boolean): void;
+  setMode(m: "chat" | "voice"): void;
+  inspect(id: string | null): void;
   setTheme(t: Theme): void;
   initTheme(): void;
 }
@@ -23,9 +29,15 @@ export const useUi = create<UiState>((set) => ({
   draft: "",
   focusTick: 0,
   railOpen: false,
+  drawerOpen: false,
+  mode: "chat",
+  inspected: null,
   theme: "system",
   setDraft: (draft, focus = false) => set((s) => ({ draft, focusTick: focus ? s.focusTick + 1 : s.focusTick })),
   setRail: (railOpen) => set({ railOpen }),
+  setDrawer: (drawerOpen) => set({ drawerOpen }),
+  setMode: (mode) => set({ mode }),
+  inspect: (inspected) => set({ inspected, ...(inspected ? { drawerOpen: true } : {}) }),
   setTheme(theme) {
     try { window.localStorage.setItem(THEME_KEY, theme); } catch { /* private mode */ }
     applyTheme(theme);

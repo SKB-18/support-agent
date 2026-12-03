@@ -1,6 +1,6 @@
 "use client";
 import { motion } from "framer-motion";
-import { FlaskConical, Menu, Mic, Monitor, Moon, MessageSquare, Plus, ShieldCheck, Sun, UserX } from "lucide-react";
+import { Activity, FlaskConical, Menu, Mic, Monitor, Moon, MessageSquare, Plus, ShieldCheck, Sun, UserX } from "lucide-react";
 import { clsj, TIER_LABEL } from "@/lib/format";
 import { useChat } from "@/lib/store";
 import { useUi, type Theme } from "@/lib/ui";
@@ -16,7 +16,7 @@ function IdentityChip() {
   const id = useChat((s) => s.identity);
   return (
     <motion.span layout data-testid="identity-chip" data-verified={id.verified}
-      className={clsj("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
+      className={clsj("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium",
         id.verified ? "bg-oksoft text-ok" : "bg-panel2 text-muted")}>
       {id.verified ? <ShieldCheck className="h-3.5 w-3.5" aria-hidden /> : <UserX className="h-3.5 w-3.5" aria-hidden />}
       {id.verified ? `Verified · ${TIER_LABEL[id.tier ?? ""] ?? id.tier} · ${id.user_id}` : "Not verified"}
@@ -71,6 +71,7 @@ function DevTools() {
 export function Header() {
   const { newChat, busy } = useChat();
   const setRail = useUi((s) => s.setRail);
+  const { drawerOpen, setDrawer, mode, setMode } = useUi();
   return (
     <header className="relative z-30 flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel/80 px-3 backdrop-blur sm:px-4">
       <button type="button" onClick={() => setRail(true)} aria-label="Open menu" className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-panel2 lg:hidden">
@@ -82,13 +83,21 @@ export function Header() {
       <div className="ml-1"><IdentityChip /></div>
       <div className="flex-1" />
       <div role="group" aria-label="Mode" className="flex items-center rounded-lg bg-panel2 p-0.5 text-xs">
-        <span aria-current="true" className="inline-flex items-center gap-1.5 rounded-md bg-panel px-2.5 py-1 font-medium shadow-sm"><MessageSquare className="h-3.5 w-3.5" aria-hidden />Chat</span>
-        <button type="button" disabled title="Voice mode is coming in the next release" className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-muted opacity-60"><Mic className="h-3.5 w-3.5" aria-hidden />Voice</button>
+        {([["chat", MessageSquare, "Chat"], ["voice", Mic, "Voice"]] as const).map(([k, Icon, label]) => (
+          <button key={k} type="button" onClick={() => setMode(k)} aria-pressed={mode === k} data-testid={`mode-${k}`}
+            className={clsj("inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition", mode === k ? "bg-panel font-medium shadow-sm" : "text-muted hover:text-fg")}>
+            <Icon className="h-3.5 w-3.5" aria-hidden />{label}
+          </button>
+        ))}
       </div>
+      <button type="button" onClick={() => setDrawer(!drawerOpen)} aria-pressed={drawerOpen} aria-label="Toggle observability" data-testid="drawer-toggle"
+        className={clsj("grid h-8 w-8 place-items-center rounded-lg transition hover:bg-panel2", drawerOpen ? "bg-accentsoft text-accent" : "text-muted")}>
+        <Activity className="h-4 w-4" aria-hidden />
+      </button>
       <DevTools />
       <ThemeToggle />
       <button type="button" onClick={() => void newChat()} disabled={busy} aria-label="New chat" data-testid="new-chat"
-        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-fg px-2.5 text-xs font-medium text-bg transition hover:opacity-85 disabled:opacity-50">
+        className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-fg px-2.5 text-xs font-medium text-bg transition hover:opacity-85 disabled:opacity-50">
         <Plus className="h-4 w-4" aria-hidden /><span className="hidden sm:inline">New chat</span>
       </button>
     </header>
