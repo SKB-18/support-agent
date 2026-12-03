@@ -11,3 +11,7 @@ node_modules/
 evals/results/
 loadtest/results/
 .qodo/
+test-results/
+playwright-report/
+blob-report/
+*.tsbuildinfo

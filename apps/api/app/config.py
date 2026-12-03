@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     # --- sessions / transport ---
     session_secret: str = "dev-only-secret-change-me"
     token_ttl_s: int = 7 * 24 * 3600
-    allowed_origins: str = "http://localhost:3000"
+    allowed_origins: str = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3100,http://127.0.0.1:3100"
     chaos_enabled: bool = True
     stream_grace_s: float = 15.0  # keep a turn alive this long after the client drops (resume window)
     heartbeat_s: float = 15.0
