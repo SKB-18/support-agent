@@ -1,6 +1,7 @@
 "use client";
-import { Activity, Gauge, ListTree, ScrollText, Search, ShieldCheck, X } from "lucide-react";
-import { useState } from "react";
+import { Activity, Gauge, HeartPulse, ListTree, ScrollText, Search, ShieldCheck, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { fetchStats, type Stats } from "@/lib/api";
 import type { Span, Trace } from "@/lib/events";
 import { clsj, fmtCost, fmtMs } from "@/lib/format";
 import { useChat } from "@/lib/store";
@@ -12,6 +13,7 @@ const TABS = [
   { id: "retrieval", label: "Retrieval", icon: Search },
   { id: "metrics", label: "Metrics", icon: Gauge },
   { id: "guardrails", label: "Guardrails", icon: ShieldCheck },
+  { id: "system", label: "System", icon: HeartPulse },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -105,6 +107,37 @@ function Guardrails({ trace }: { trace: Trace }) {
   );
 }
 
+export function SystemTab() {
+  const [st, setSt] = useState<Stats | null>(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const load = () => fetchStats().then((x) => { if (live) { setSt(x); setErr(false); } }).catch(() => live && setErr(true));
+    void load();
+    const t = setInterval(load, 5000);
+    return () => { live = false; clearInterval(t); };
+  }, []);
+  if (err && !st) return <Empty>Service stats are unavailable right now.</Empty>;
+  if (!st) return <Empty>Loading…</Empty>;
+  const b = st.daily_budget;
+  const rows: [string, string][] = [
+    ["Turns served", String(st.turns)], ["Latency p50 / p95", `${fmtMs(st.latency_ms.p50)} / ${fmtMs(st.latency_ms.p95)}`],
+    ["TTFT p50 / p95", `${fmtMs(st.ttft_ms.p50)} / ${fmtMs(st.ttft_ms.p95)}`], ["Fallback turns", String(st.fallback_turns)],
+    ["Degraded turns", String(st.degraded_turns)], ["Tokens in / out", `${st.tokens_in} / ${st.tokens_out}`],
+    ["Est. cost", fmtCost(st.est_cost_usd)], ["Uptime", `${Math.floor(st.uptime_s / 60)} min`],
+  ];
+  return (
+    <div className="space-y-3 p-3" data-testid="system">
+      <dl className="grid grid-cols-2 gap-2">
+        {rows.map(([k, v]) => <div key={k} className="rounded-xl border border-line p-2.5"><dt className="text-[11px] text-muted">{k}</dt><dd className="mt-0.5 text-sm font-medium tabular-nums">{v}</dd></div>)}
+      </dl>
+      <div className="text-xs"><p className="mb-1">Daily capacity: {b.total ? `${b.used} / ${b.total} turns` : "unlimited"}</p>
+        {b.total > 0 && <div className="h-1.5 rounded bg-panel2"><div className="h-1.5 rounded bg-accent" style={{ width: `${Math.min(b.used / b.total, 1) * 100}%` }} /></div>}</div>
+      <p className="text-xs text-muted">Outcomes: {Object.entries(st.by_outcome).map(([k, v]) => `${k} ${v}`).join(" · ") || "none yet"}</p>
+    </div>
+  );
+}
+
 export function Drawer() {
   const open = useUi((s) => s.drawerOpen);
   const inspected = useUi((s) => s.inspected);
@@ -131,7 +164,8 @@ export function Drawer() {
         ))}
       </div>
       <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto">
-        {!trace ? <Empty>Send a message to see its trace here.</Empty>
+        {tab === "system" ? <SystemTab />
+          : !trace ? <Empty>Send a message to see its trace here.</Empty>
           : tab === "timeline" ? <Waterfall trace={trace} /> : tab === "prompts" ? <Prompts trace={trace} />
           : tab === "retrieval" ? <Retrieval trace={trace} /> : tab === "metrics" ? <Metrics trace={trace} /> : <Guardrails trace={trace} />}
       </div>
