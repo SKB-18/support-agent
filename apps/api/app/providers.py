@@ -96,6 +96,8 @@ def build_providers(s: Settings) -> list[ProviderCfg]:
         out.append(ProviderCfg("gemini", s.gemini_base_url, s.gemini_api_key, s.gemini_model))
     if s.groq_api_key:
         out.append(ProviderCfg("groq-8b", "https://api.groq.com/openai/v1", s.groq_api_key, s.groq_model_small))
+    if s.local_llm_model:
+        out.append(ProviderCfg("local", s.local_llm_base_url, "local", s.local_llm_model))
     return out
 
 
