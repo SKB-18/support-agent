@@ -51,3 +51,14 @@ test("drawer shows tool failures as red spans (chaos)", async ({ page }) => {
   await page.getByTestId("drawer-toggle").click();
   await expect(page.getByTestId("waterfall")).toContainText(/tool\[/);
 });
+
+test("System tab shows live service stats that include the turn just made", async ({ page }) => {
+  await open(page);
+  await ask(page, "What happens if my payment fails?", 1);
+  await page.getByTestId("drawer-toggle").click();
+  await page.getByRole("tab", { name: "System" }).click();
+  const sys = page.getByTestId("system");
+  await expect(sys).toContainText("Turns served");
+  await expect(sys).toContainText("Latency p50 / p95");
+  await expect(sys).toContainText(/answered \d+/);
+});

@@ -12,6 +12,7 @@ from app.agent import Deps, TurnContext, build_trace, run_turn
 from app.events import Event
 from app.providers import LLMError
 from app.session import Store
+from app.stats import Stats
 from app.tracing import redact
 
 log = logging.getLogger("turns")
@@ -63,8 +64,8 @@ class Turn:
 
 
 class TurnManager:
-    def __init__(self, deps: Deps, store: Store):
-        self.deps, self.store = deps, store
+    def __init__(self, deps: Deps, store: Store, stats: Stats | None = None):
+        self.deps, self.store, self.stats = deps, store, stats or Stats()
         self.turns: dict[str, Turn] = {}
         self.active: dict[str, Turn] = {}
         self.bg: set[asyncio.Task] = set()
@@ -131,6 +132,8 @@ class TurnManager:
                                              interrupted=status == "cancelled")
             await self.store.merge_state(turn.session_id, {k: tc.state[k] for k in AGENT_STATE_KEYS if k in tc.state})
             trace = build_trace(tc, total_ms, self.deps.settings.gate_tau)
+            self.stats.record(status, res.outcome, total_ms, res.ttft_ms, res.tokens_in, res.tokens_out, res.cost,
+                              bool(res.fallbacks), res.degraded)
             await turn.emit("trace", trace)
             await self.store.save_turn({"id": turn.id, "session_id": turn.session_id, "status": status,
                                         "outcome": res.outcome, "model": res.model, "ttft_ms": int(res.ttft_ms or 0),

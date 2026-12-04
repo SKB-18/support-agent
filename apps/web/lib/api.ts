@@ -81,3 +81,15 @@ export function createApi(base: string = API_URL, f: typeof fetch = (...a) => fe
 }
 
 export const api = createApi();
+
+export interface Stats {
+  uptime_s: number; turns: number; by_status: Record<string, number>; by_outcome: Record<string, number>;
+  fallback_turns: number; degraded_turns: number; latency_ms: { p50: number | null; p95: number | null };
+  ttft_ms: { p50: number | null; p95: number | null }; tokens_in: number; tokens_out: number; est_cost_usd: number;
+  daily_budget: { used: number; total: number };
+}
+export async function fetchStats(base: string = API_URL, f: typeof fetch = (...a) => fetch(...a)): Promise<Stats> {
+  const res = await f(`${base}/v1/stats`);
+  if (!res.ok) throw new ApiError(res.status, res.statusText);
+  return (await res.json()) as Stats;
+}
