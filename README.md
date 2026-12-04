@@ -4,12 +4,15 @@ A customer-support AI agent with **streaming chat and live voice on one agent co
 
 > Demo: _add live URL_ · Loom: _add link_ · The demo uses fake customers; sign-in details are in the left rail.
 
+<p align="center"><img src="docs/img/tools.png" width="49%" alt="Multi-step tool loop with live tool cards"> <img src="docs/img/drawer.png" width="49%" alt="Observability drawer"></p>
+<p align="center"><img src="docs/img/voice.png" width="49%" alt="Voice mode with waveform and karaoke transcript"> <img src="docs/img/dark.png" width="49%" alt="Dark theme"></p>
+
 ## What it does (mapped to the brief)
 
 | Requirement | Where it lives |
 |---|---|
 | Dual interface: chat + voice, waveform, live transcripts, interruption | `apps/web` chat UI; `WS /v1/voice` + `VoicePanel` (VAD, barge-in, tap-to-interrupt, karaoke transcript) |
-| Observability drawer: traces, latency, tokens, cost | 5-tab drawer (timeline waterfall, prompts, retrieval, metrics, guardrails), fed by the per-turn trace |
+| Observability drawer: traces, latency, tokens, cost | 6-tab drawer (timeline waterfall, prompts, retrieval, metrics, guardrails, live service stats), fed by the per-turn trace and `GET /v1/stats` |
 | RAG over policies, confidence gating, escalation | pgvector + `bge-small`; gate on top-1 cosine (τ=0.58, calibrated in `evals/REPORT.md`); handoff creates a ticket |
 | Multi-step tool loop, ≥3 tools, live progress | 6 mock tools (identity, subscription, contract, tier docs, simulated action, handoff); each step streams as a tool card |
 | Resilience: LLM timeouts, rate limits, tool failures | provider ladder with jittered backoff, cooldowns, mid-stream failure handling; tool retry then graceful handoff; the **Chaos** menu lets you trigger each failure live |
@@ -63,9 +66,9 @@ Run in this order; CI runs all three jobs on every PR (Postgres+pgvector service
 
 | Layer | Command | Count |
 |---|---|---|
-| Unit + integration + negative + fuzz (Schemathesis/Hypothesis) + load (API) | `cd apps/api && pytest` | 257 |
-| Web unit/component | `cd apps/web && npm test` | 113 |
-| End-to-end (Playwright incl. axe a11y, outage drills, fake-mic voice) | `cd apps/web && npx playwright test` | 49 |
+| Unit + integration + negative + fuzz (Schemathesis/Hypothesis) + load (API) | `cd apps/api && pytest` | 263 |
+| Web unit/component | `cd apps/web && npm test` | 115 |
+| End-to-end (Playwright incl. axe a11y, outage drills, fake-mic voice) | `cd apps/web && npx playwright test` | 50 |
 | Gate calibration / retrieval eval | `python evals/run_eval.py` | 73 golden questions |
 | Manual load | `locust -f loadtest/locustfile.py --host http://localhost:8787 -u 50 -r 5 -t 2m --headless` | – |
 | Post-deploy smoke | `python scripts/smoke.py <api-url> --chat` | 8 checks |
@@ -78,7 +81,7 @@ Docs: [deploy runbook](docs/DEPLOY.md) · [Loom script](docs/LOOM.md) · [submis
 
 ## Abuse protection (public free-tier demo)
 
-Per-IP sliding-window limits on chat, voice utterances and session creation (`429` + `Retry-After`), a global daily turn budget, 64 KB body limit, CORS allow-list, security headers, HMAC session tokens in an `Authorization` header (no cookies → no CSRF), `X-Forwarded-For` honoured only when `TRUST_PROXY=1`.
+Per-IP sliding-window limits on chat, voice utterances and session creation (`429` + `Retry-After`), a global daily turn budget, 64 KB body limit, CORS allow-list, security headers, request IDs with one JSON access-log line per request (never message content), HMAC session tokens in an `Authorization` header (no cookies → no CSRF), `X-Forwarded-For` honoured only when `TRUST_PROXY=1`.
 
 ## Deploy (all free)
 

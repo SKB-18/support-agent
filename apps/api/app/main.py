@@ -3,7 +3,10 @@ import base64
 import binascii
 import hashlib
 import json
+import logging
 import re
+import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -74,7 +77,7 @@ def create_app(s: Settings | None = None, llm: LLM | None = None) -> FastAPI:
 
     app = FastAPI(title="Support Agent API", version="1.0", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in s.allowed_origins.split(",") if o.strip()],
-                       allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Turn-Id"])
+                       allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Turn-Id", "X-Request-ID"])
 
     limiter, budget = Limiter(), Budget(s.daily_turn_budget)
 
@@ -90,6 +93,25 @@ def create_app(s: Settings | None = None, llm: LLM | None = None) -> FastAPI:
         if spend and not budget.take():
             raise HTTPException(429, "the demo's daily capacity has been reached, please try again tomorrow",
                                 headers={"Retry-After": "3600"})
+
+    access = logging.getLogger("access")
+    if not access.handlers:  # one JSON line per request on stdout (HF/Docker log viewers pick it up)
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(message)s"))
+        access.addHandler(h)
+        access.setLevel(logging.INFO)
+        access.propagate = False
+
+    @app.middleware("http")
+    async def request_id_and_log(request: Request, call_next):
+        rid = request.headers.get("x-request-id", "")[:64] or uuid.uuid4().hex[:12]
+        t0 = time.perf_counter()
+        resp = await call_next(request)
+        resp.headers["X-Request-ID"] = rid
+        if request.url.path not in ("/healthz", "/readyz"):  # probes/keep-warm would drown the log
+            access.info(json.dumps({"rid": rid, "method": request.method, "path": request.url.path, "status": resp.status_code,
+                                    "ms": round((time.perf_counter() - t0) * 1000, 1)}))
+        return resp
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -150,6 +172,10 @@ def create_app(s: Settings | None = None, llm: LLM | None = None) -> FastAPI:
     async def meta():
         return {"demo_accounts": DEMO_ACCOUNTS, "models": list(PRICES), "chaos_enabled": s.chaos_enabled,
                 "max_message_chars": s.max_message_chars, "gate_tau": s.gate_tau}
+
+    @app.get("/v1/stats")
+    async def stats(request: Request):
+        return request.app.state.manager.stats.snapshot(budget.used, s.daily_turn_budget)
 
     @app.post("/v1/sessions", status_code=201)
     async def create_session(request: Request):
