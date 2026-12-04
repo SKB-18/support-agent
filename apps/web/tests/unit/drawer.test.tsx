@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Drawer } from "@/components/drawer/Drawer";
 import type { ChatMessage, Trace } from "@/lib/events";
 import { newTurn } from "@/lib/reducer";
@@ -78,5 +78,29 @@ describe("Drawer", () => {
     render(<Drawer />);
     await userEvent.setup().click(screen.getByRole("button", { name: /close observability/i }));
     expect(useUi.getState().drawerOpen).toBe(false);
+  });
+});
+
+describe("System tab", () => {
+  const stats = { uptime_s: 125, turns: 7, by_status: { done: 7 }, by_outcome: { answered: 5, escalated: 2 }, fallback_turns: 1, degraded_turns: 0,
+    latency_ms: { p50: 900, p95: 2500 }, ttft_ms: { p50: 300, p95: 800 }, tokens_in: 1000, tokens_out: 200, est_cost_usd: 0.0021, daily_budget: { used: 30, total: 100 } };
+
+  it("shows service health even before any trace exists", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(stats), { status: 200 })));
+    render(<Drawer />);
+    await userEvent.setup().click(screen.getByRole("tab", { name: /system/i }));
+    const sys = await screen.findByTestId("system");
+    expect(sys).toHaveTextContent("7");
+    expect(sys).toHaveTextContent("30 / 100 turns");
+    expect(sys).toHaveTextContent("escalated 2");
+    vi.unstubAllGlobals();
+  });
+
+  it("degrades to a friendly message when the stats endpoint fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("no", { status: 500 })));
+    render(<Drawer />);
+    await userEvent.setup().click(screen.getByRole("tab", { name: /system/i }));
+    expect(await screen.findByText(/unavailable/i)).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 });
