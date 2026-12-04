@@ -1,4 +1,5 @@
 # Loopwise Support Agent
+n[![CI](https://github.com/SKB-18/support-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/SKB-18/support-agent/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![version](https://img.shields.io/badge/version-0.1.0-informational)
 
 A customer-support AI agent with **streaming chat and live voice on one agent core**, retrieval-grounded answers with a fact-checker, a multi-step tool loop with live progress, an observability drawer, and deliberate failure handling. Everything runs on free tiers.
 
