@@ -196,3 +196,17 @@ test("two tabs keep independent sessions", async ({ browser }) => {
   await ctxA.close();
   await ctxB.close();
 });
+
+test("command palette: Ctrl+K opens, runs a scenario into the composer, and toggles the drawer", async ({ page }) => {
+  const errors = await open(page);
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog", { name: "Command palette" })).toBeVisible();
+  await page.keyboard.type("payment");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#composer")).toHaveValue(/payment fails/i);
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("drawer");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("drawer")).toBeVisible();
+  expect(errors).toEqual([]);
+});

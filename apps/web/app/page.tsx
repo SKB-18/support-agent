@@ -4,6 +4,7 @@ import { Composer } from "@/components/chat/Composer";
 import { MessageList } from "@/components/chat/MessageList";
 import { Drawer } from "@/components/drawer/Drawer";
 import { VoicePanel } from "@/components/voice/VoicePanel";
+import { CommandPalette } from "@/components/shell/CommandPalette";
 import { Banners } from "@/components/shell/Banners";
 import { Header } from "@/components/shell/Header";
 import { LeftRail } from "@/components/shell/LeftRail";
@@ -26,6 +27,7 @@ export default function Home() {
         {mode === "voice" ? <VoicePanel /> : <Composer />}
       </main>
       <Drawer />
+      <CommandPalette />
     </div>
   );
 }

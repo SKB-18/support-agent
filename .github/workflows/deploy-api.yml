@@ -1,0 +1,35 @@
+# Deploys the API to a Hugging Face Space (Docker SDK) after CI passes on main, then smoke-tests it.
+# One-time setup: create the Space, then add repo secrets HF_TOKEN (write) and variables HF_SPACE (user/space), API_URL.
+name: deploy-api
+on:
+  workflow_run: { workflows: [ci], types: [completed], branches: [main] }
+  workflow_dispatch:
+jobs:
+  deploy:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    env: { HF_SPACE: "${{ vars.HF_SPACE }}", API_URL: "${{ vars.API_URL }}" }
+    steps:
+      - name: Skip if deploy is not configured
+        id: cfg
+        run: echo "ok=${{ vars.HF_SPACE != '' && secrets.HF_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ok == 'true'
+      - name: Stage Space
+        if: steps.cfg.outputs.ok == 'true'
+        run: |
+          mkdir -p stage/apps/api && cp -r apps/api/app apps/api/requirements.txt stage/apps/api/ && cp -r data stage/data
+          cp apps/api/Dockerfile stage/Dockerfile && cp .dockerignore stage/
+          printf -- '---\ntitle: Support Agent API\nsdk: docker\napp_port: 7860\npinned: false\n---\nAPI for the Loopwise support agent.\n' > stage/README.md
+      - name: Push to the Space
+        if: steps.cfg.outputs.ok == 'true'
+        run: |
+          cd stage && git init -q -b main && git config user.email ci@users.noreply.github.com && git config user.name ci
+          git add -A && git commit -qm "deploy ${GITHUB_SHA::7}"
+          git push -f "https://user:${{ secrets.HF_TOKEN }}@huggingface.co/spaces/${HF_SPACE}" main
+      - name: Wait for the new build and smoke-test
+        if: steps.cfg.outputs.ok == 'true' && env.API_URL != ''
+        run: |
+          pip install -q httpx
+          for i in $(seq 1 60); do curl -sf "$API_URL/readyz" >/dev/null && break; sleep 10; done
+          python scripts/smoke.py "$API_URL"

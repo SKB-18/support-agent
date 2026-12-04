@@ -63,14 +63,18 @@ Run in this order; CI runs all three jobs on every PR (Postgres+pgvector service
 
 | Layer | Command | Count |
 |---|---|---|
-| Unit + integration + negative + load (API) | `cd apps/api && pytest` | 253 |
-| Web unit/component | `cd apps/web && npm test` | 109 |
-| End-to-end (Playwright incl. axe a11y, outage drills, fake-mic voice) | `cd apps/web && npx playwright test` | 48 |
+| Unit + integration + negative + fuzz (Schemathesis/Hypothesis) + load (API) | `cd apps/api && pytest` | 257 |
+| Web unit/component | `cd apps/web && npm test` | 113 |
+| End-to-end (Playwright incl. axe a11y, outage drills, fake-mic voice) | `cd apps/web && npx playwright test` | 49 |
 | Gate calibration / retrieval eval | `python evals/run_eval.py` | 73 golden questions |
 | Manual load | `locust -f loadtest/locustfile.py --host http://localhost:8787 -u 50 -r 5 -t 2m --headless` | – |
 | Post-deploy smoke | `python scripts/smoke.py <api-url> --chat` | 8 checks |
 
 Highlights: prompt-injection and cross-session isolation tests, PIN lockout, forged/expired tokens, WebSocket origin check, LLM 429/timeout/mid-stream drops, tool 500/timeout, verifier down/garbage, STT outage, mass client disconnects, a 60-way concurrent burst on one server (p95 ≈ 9 s on a laptop with an on-CPU embedding model; every turn completes and sessions stay isolated).
+
+Keyboard: **Ctrl/⌘ K** opens a command palette (new chat, voice/chat, drawer, theme, one-click scenarios).
+
+Docs: [deploy runbook](docs/DEPLOY.md) · [Loom script](docs/LOOM.md) · [submission email](docs/SUBMISSION.md).
 
 ## Abuse protection (public free-tier demo)
 
