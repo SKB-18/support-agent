@@ -67,3 +67,22 @@ async def test_health_endpoints_handle_a_300_request_burst(api_url):
     async with httpx.AsyncClient(base_url=api_url, timeout=30, limits=httpx.Limits(max_connections=100)) as c:
         rs = await asyncio.gather(*(c.get("/healthz") for _ in range(300)))
     assert all(r.status_code == 200 for r in rs)
+
+
+async def test_soak_sustained_load_no_errors_no_latency_drift(api_url):
+    """~20 s of steady traffic (waves of 8): zero failures, and late-wave latency doesn't balloon vs early waves (leak/queue-growth canary)."""
+    waves, size = [], 8
+    deadline = time.perf_counter() + 20
+    while time.perf_counter() < deadline:
+        res = await asyncio.gather(*(one_user(api_url, HERO if i % 4 == 0 else FAQ) for i in range(size)))
+        for _, ev, _ in res:
+            assert types(ev)[-1] == "done" and text_of(ev)
+        waves.append(statistics.median(r[0] for r in res))
+    assert len(waves) >= 3
+    k = max(1, len(waves) // 3)
+    early, late = statistics.mean(waves[:k]), statistics.mean(waves[-k:])
+    print(f"\nsoak: {len(waves)} waves, early={early:.2f}s late={late:.2f}s")
+    assert late < early * 2.5 + 0.5, "latency must not drift upward under sustained load"
+    async with httpx.AsyncClient(base_url=api_url, timeout=30) as c:
+        s = (await c.get("/v1/stats")).json()
+        assert s["turns"] >= len(waves) * size

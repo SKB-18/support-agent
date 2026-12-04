@@ -66,9 +66,9 @@ Run in this order; CI runs all three jobs on every PR (Postgres+pgvector service
 
 | Layer | Command | Count |
 |---|---|---|
-| Unit + integration + negative + fuzz (Schemathesis/Hypothesis) + load (API) | `cd apps/api && pytest` | 263 |
+| Unit + integration + negative + fuzz (Schemathesis/Hypothesis) + load + 20 s soak (API) | `cd apps/api && pytest` | 264 |
 | Web unit/component | `cd apps/web && npm test` | 115 |
-| End-to-end (Playwright incl. axe a11y, outage drills, fake-mic voice) | `cd apps/web && npx playwright test` | 50 |
+| End-to-end (Playwright incl. axe a11y, outage drills, fake-mic voice) | `cd apps/web && npx playwright test` | 53 |
 | Gate calibration / retrieval eval | `python evals/run_eval.py` | 73 golden questions |
 | Manual load | `locust -f loadtest/locustfile.py --host http://localhost:8787 -u 50 -r 5 -t 2m --headless` | – |
 | Post-deploy smoke | `python scripts/smoke.py <api-url> --chat` | 8 checks |
