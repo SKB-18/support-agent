@@ -94,6 +94,8 @@ export function Header() {
         className={clsj("grid h-8 w-8 place-items-center rounded-lg transition hover:bg-panel2", drawerOpen ? "bg-accentsoft text-accent" : "text-muted")}>
         <Activity className="h-4 w-4" aria-hidden />
       </button>
+      <button type="button" onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }))} aria-label="Ctrl K command palette" title="Command palette (Ctrl/⌘ K)"
+        className="hidden h-8 items-center rounded-lg px-2 text-[11px] text-muted transition hover:bg-panel2 hover:text-fg md:inline-flex"><kbd className="font-sans">Ctrl K</kbd></button>
       <DevTools />
       <ThemeToggle />
       <button type="button" onClick={() => void newChat()} disabled={busy} aria-label="New chat" data-testid="new-chat"
