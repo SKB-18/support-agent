@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     trust_proxy: bool = False        # honour X-Forwarded-For (set on HF Spaces / behind a proxy)
     stt_model: str = "whisper-large-v3-turbo"
     stt_timeout_s: float = 15.0
+    local_llm_model: str = ""        # e.g. "llama3.1:8b" -> use a local OpenAI-compatible server (Ollama), no account needed
+    local_llm_base_url: str = "http://localhost:11434/v1"
     llm_base_url_override: str = ""  # point at the mock LLM in tests / load tests
 
     llm_first_token_timeout: float = 12.0
