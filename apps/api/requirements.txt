@@ -6,5 +6,5 @@ pgvector>=0.5.1
 fastembed>=0.4
 pydantic>=2.8
 pydantic-settings>=2.5
-python-dotenv>=1.0
+python-dotenv>=1.2.4
 structlog>=24.4
