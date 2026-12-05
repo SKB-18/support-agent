@@ -1,6 +1,6 @@
 fastapi==0.115.*
 uvicorn[standard]==0.32.*
-openai>=1.50
+openai>=3.62.0
 psycopg[binary,pool]>=3.3.9
 pgvector>=0.5.1
 fastembed>=0.4
