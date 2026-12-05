@@ -1,6 +1,8 @@
 # Deploys the API to a Hugging Face Space (Docker SDK) after CI passes on main, then smoke-tests it.
 # One-time setup: create the Space, then add repo secrets HF_TOKEN (write) and variables HF_SPACE (user/space), API_URL.
 name: deploy-api
+permissions:
+  contents: read
 on:
   workflow_run: { workflows: [ci], types: [completed], branches: [main] }
   workflow_dispatch:
