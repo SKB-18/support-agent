@@ -13,7 +13,7 @@ jobs:
       - name: Skip if deploy is not configured
         id: cfg
         run: echo "ok=${{ vars.HF_SPACE != '' && secrets.HF_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.cfg.outputs.ok == 'true'
       - name: Stage Space
         if: steps.cfg.outputs.ok == 'true'
