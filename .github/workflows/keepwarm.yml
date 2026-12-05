@@ -1,5 +1,6 @@
 # Free tiers sleep (HF Spaces) / suspend (Neon). A cheap readiness ping every 10 min keeps both awake for the demo window.
 name: keepwarm
+permissions: {}
 on:
   schedule: [{ cron: "*/10 * * * *" }]
   workflow_dispatch:
