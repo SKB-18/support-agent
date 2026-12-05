@@ -67,7 +67,7 @@ Run in this order; CI runs all three jobs on every PR (Postgres+pgvector service
 
 | Layer | Command | Count |
 |---|---|---|
-| Unit + integration + negative + fuzz (Schemathesis/Hypothesis) + load + 20 s soak (API) | `cd apps/api && pytest` | 264 |
+| Unit + integration + negative + fuzz (Schemathesis/Hypothesis) + load + 20 s soak (API) | `cd apps/api && pytest` | 270 (97% line coverage) |
 | Web unit/component | `cd apps/web && npm test` | 115 |
 | End-to-end (Playwright incl. axe a11y, outage drills, fake-mic voice) | `cd apps/web && npx playwright test` | 53 |
 | Gate calibration / retrieval eval | `python evals/run_eval.py` | 73 golden questions |

@@ -2,6 +2,14 @@
 
 Do these once; after that every merge to `main` redeploys the API by itself (`deploy-api.yml`) and `keepwarm.yml` keeps it awake.
 
+## Fast path (after you have the accounts)
+Copy `.deploy.env.example` to `.deploy.env`, fill in the five values, then:
+```bash
+python scripts/deploy_setup.py --check   # validates Groq, Neon (+pgvector) and the HF token
+python scripts/deploy_setup.py           # creates the Space, sets GitHub secrets/vars, triggers the deploy
+```
+Steps 1-3 below are what that script automates; step 4 (Vercel) stays manual.
+
 ## 0. Check the limits (they change)
 Groq: console.groq.com → Limits (note RPM/TPD for `llama-3.3-70b-versatile`, `llama-3.1-8b-instant`, `whisper-large-v3-turbo`).
 Gemini: ai.google.dev pricing page (free-tier model id). If an id differs, set `GROQ_MODEL_PRIMARY`, `GROQ_MODEL_SMALL`, `GEMINI_MODEL`, `STT_MODEL`.
