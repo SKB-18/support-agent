@@ -62,3 +62,20 @@ test("System tab shows live service stats that include the turn just made", asyn
   await expect(sys).toContainText("Latency p50 / p95");
   await expect(sys).toContainText(/answered \d+/);
 });
+
+for (const width of [1024, 1280, 1440]) {
+  test(`header does not overflow or wrap with the drawer open at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page);
+    await page.getByTestId("drawer-toggle").click();
+    await expect(page.getByTestId("drawer")).toBeVisible();
+    const r = await page.locator("header").first().evaluate((h) => ({
+      overflow: h.scrollWidth - h.clientWidth,
+      wrapped: [...h.querySelectorAll("button, kbd, span")].filter((e) => !e.closest("details > div") && (e as HTMLElement).offsetHeight > 44).length,
+      chat: (() => { const b = h.querySelector('[data-testid="mode-chat"]')!.getBoundingClientRect(); return b.width; })(),
+    }));
+    expect(r.overflow).toBeLessThanOrEqual(1);
+    expect(r.wrapped).toBe(0);
+    expect(r.chat).toBeGreaterThan(40);
+  });
+}
