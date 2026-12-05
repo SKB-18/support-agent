@@ -50,7 +50,7 @@ export function Composer() {
           rows={1}
           value={draft}
           disabled={disabled}
-          placeholder={disabled ? "Connecting…" : "Ask about refunds, plans, billing… (Enter to send, Shift+Enter for a new line)"}
+          placeholder={disabled ? "Connecting…" : "Ask about refunds, plans, billing…"}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
           className="max-h-40 min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2 text-[15px] leading-relaxed outline-none placeholder:text-muted/70 disabled:opacity-60"

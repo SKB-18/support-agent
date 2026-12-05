@@ -44,6 +44,7 @@ function ThemeToggle() {
 
 function DevTools() {
   const { chaos, setChaos, meta } = useChat();
+  const drawerOpen = useUi((s) => s.drawerOpen);
   if (!meta?.chaos_enabled) return null;
   const active = Object.values(chaos).filter(Boolean).length;
   return (
@@ -51,7 +52,7 @@ function DevTools() {
       <summary data-testid="devtools" aria-label="Chaos dev tools"
         className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-lg px-2 text-xs text-muted transition hover:bg-panel2 hover:text-fg [&::-webkit-details-marker]:hidden">
         <FlaskConical className="h-4 w-4" aria-hidden />
-        <span className="hidden sm:inline">Chaos</span>
+        <span className={clsj("hidden sm:inline", drawerOpen && "xl:max-2xl:hidden")}>Chaos</span>
         {active > 0 && <span className="rounded-full bg-warn px-1.5 text-[10px] font-semibold text-bg">{active}</span>}
       </summary>
       <div className="absolute right-0 z-40 mt-2 w-72 rounded-2xl border border-line bg-panel p-3 shadow-card">
@@ -78,14 +79,14 @@ export function Header() {
         <Menu className="h-5 w-5" aria-hidden />
       </button>
       <div className="flex items-center gap-2">
-        <span className="hidden text-sm font-semibold tracking-tight sm:block">Loopwise Support</span>
+        <span className={clsj("hidden whitespace-nowrap text-sm font-semibold tracking-tight sm:block", drawerOpen && "xl:max-2xl:hidden")}>Loopwise Support</span>
       </div>
       <div className="ml-1"><IdentityChip /></div>
       <div className="flex-1" />
       <div role="group" aria-label="Mode" className="flex items-center rounded-lg bg-panel2 p-0.5 text-xs">
         {([["chat", MessageSquare, "Chat"], ["voice", Mic, "Voice"]] as const).map(([k, Icon, label]) => (
           <button key={k} type="button" onClick={() => setMode(k)} aria-pressed={mode === k} data-testid={`mode-${k}`}
-            className={clsj("inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition", mode === k ? "bg-panel font-medium shadow-sm" : "text-muted hover:text-fg")}>
+            className={clsj("inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 transition", mode === k ? "bg-panel font-medium shadow-sm" : "text-muted hover:text-fg")}>
             <Icon className="h-3.5 w-3.5" aria-hidden />{label}
           </button>
         ))}
@@ -95,7 +96,7 @@ export function Header() {
         <Activity className="h-4 w-4" aria-hidden />
       </button>
       <button type="button" onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }))} aria-label="Ctrl K command palette" title="Command palette (Ctrl/⌘ K)"
-        className="hidden h-8 items-center rounded-lg px-2 text-[11px] text-muted transition hover:bg-panel2 hover:text-fg md:inline-flex"><kbd className="font-sans">Ctrl K</kbd></button>
+        className={clsj("hidden h-8 items-center whitespace-nowrap rounded-lg px-2 text-[11px] text-muted transition hover:bg-panel2 hover:text-fg xl:inline-flex", drawerOpen && "xl:max-2xl:hidden")}><kbd className="font-sans">Ctrl K</kbd></button>
       <DevTools />
       <ThemeToggle />
       <button type="button" onClick={() => void newChat()} disabled={busy} aria-label="New chat" data-testid="new-chat"

@@ -150,16 +150,16 @@ export function Drawer() {
   const m = withTrace.find((x) => x.id === inspected) ?? withTrace[withTrace.length - 1];
   const trace = m?.turn?.trace;
   return (
-    <aside aria-label="Observability" data-testid="drawer" className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-line bg-panel shadow-card sm:static sm:z-auto sm:w-[400px] sm:max-w-none sm:shrink-0">
+    <aside aria-label="Observability" data-testid="drawer" className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-line bg-panel shadow-card xl:static xl:z-auto xl:w-[400px] xl:max-w-none xl:shrink-0">
       <div className="flex h-14 items-center gap-2 border-b border-line px-3">
         <Activity className="h-4 w-4 text-accent" aria-hidden /><h2 className="text-sm font-semibold">Observability</h2>
         <button type="button" onClick={close} aria-label="Close observability" className="ml-auto grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-panel2"><X className="h-4 w-4" aria-hidden /></button>
       </div>
       <div role="tablist" aria-label="Trace views" className="flex gap-0.5 overflow-x-auto border-b border-line px-2 py-1.5">
         {TABS.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+          <button key={id} type="button" role="tab" aria-selected={tab === id} aria-label={label} title={label} onClick={() => setTab(id)}
             className={clsj("inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium", tab === id ? "bg-accentsoft text-accent" : "text-muted hover:text-fg")}>
-            <Icon className="h-3.5 w-3.5" aria-hidden />{label}
+            <Icon className="h-3.5 w-3.5" aria-hidden />{tab === id && label}
           </button>
         ))}
       </div>
