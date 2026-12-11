@@ -3,7 +3,7 @@ uvicorn[standard]==0.32.*
 openai>=1.50
 psycopg[binary,pool]>=3.3.9
 pgvector>=0.5.1
-fastembed>=0.4
+fastembed>=0.9.1
 pydantic>=2.8
 pydantic-settings>=2.5
 python-dotenv>=1.2.4
